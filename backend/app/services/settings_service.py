@@ -191,7 +191,9 @@ async def update_setting(
 
     if apply_immediately:
         try:
-            async with conn.cursor() as cur:
+            # A nested transaction, so a value the server rejects does not abort
+            # the outer one and take the rest of a batch down with it.
+            async with conn.transaction(), conn.cursor() as cur:
                 await cur.execute("SELECT set_config(%s, %s, false)", [name, value])
             applied = True
         except Exception as e:

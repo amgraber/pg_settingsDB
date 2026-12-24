@@ -33,8 +33,13 @@ class UpdateSettingRequest(BaseModel):
     apply_immediately: bool = True
 
 
+class SettingChange(BaseModel):
+    name: str
+    value: str
+
+
 class BatchUpdateRequest(BaseModel):
-    changes: list[dict]
+    changes: list[SettingChange]
     notes: str | None = None
     apply_immediately: bool = False
 
