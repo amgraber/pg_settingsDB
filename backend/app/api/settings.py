@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from psycopg import AsyncConnection
 
-from app.core.auth import get_current_user, require_permission
+from app.core.auth import PERMISSIONS, get_current_user, require_permission
 from app.core.database import get_db
 from app.schemas.settings import (
     BatchUpdateRequest,
@@ -80,6 +80,7 @@ async def batch_update_settings(
             user["username"],
             body.notes,
             body.apply_immediately,
+            permissions=PERMISSIONS[user["role"]],
         )
         if not result["success"]:
             status = "failed"
@@ -97,10 +98,17 @@ async def update_single_setting(
     user: dict = Depends(require_permission("write:user")),
 ):
     result = await update_setting(
-        conn, name, body.value, user["username"], body.notes, body.apply_immediately
+        conn,
+        name,
+        body.value,
+        user["username"],
+        body.notes,
+        body.apply_immediately,
+        permissions=PERMISSIONS[user["role"]],
     )
     if not result["success"]:
-        raise HTTPException(status_code=400, detail=result["message"])
+        status_code = 403 if result.get("forbidden") else 400
+        raise HTTPException(status_code=status_code, detail=result["message"])
     return result
 
 
@@ -110,7 +118,9 @@ async def rollback_setting_change(
     conn: AsyncConnection = Depends(get_db),
     user: dict = Depends(require_permission("rollback")),
 ):
-    result = await rollback_change(conn, change_id, user["username"])
+    result = await rollback_change(
+        conn, change_id, user["username"], permissions=PERMISSIONS[user["role"]]
+    )
     if not result["success"]:
         raise HTTPException(status_code=400, detail=result["message"])
     return result
