@@ -64,6 +64,31 @@ async def get_single_setting(
     return setting
 
 
+# Declared before "/{name}", which would otherwise match "/batch" first.
+@router.post("/batch", response_model=dict)
+async def batch_update_settings(
+    body: BatchUpdateRequest,
+    conn: AsyncConnection = Depends(get_db),
+    user: dict = Depends(require_permission("write:user")),
+):
+    results = []
+    for change in body.changes:
+        result = await update_setting(
+            conn,
+            change.name,
+            change.value,
+            user["username"],
+            body.notes,
+            body.apply_immediately,
+        )
+        if not result["success"]:
+            status = "failed"
+        else:
+            status = "applied" if result["applied"] else "pending"
+        results.append({"name": change.name, "status": status, **result})
+    return {"success": all(r["success"] for r in results), "changes": results}
+
+
 @router.post("/{name}", response_model=UpdateSettingResponse)
 async def update_single_setting(
     name: str,
@@ -77,26 +102,6 @@ async def update_single_setting(
     if not result["success"]:
         raise HTTPException(status_code=400, detail=result["message"])
     return result
-
-
-@router.post("/batch", response_model=dict)
-async def batch_update_settings(
-    body: BatchUpdateRequest,
-    conn: AsyncConnection = Depends(get_db),
-    user: dict = Depends(require_permission("write:user")),
-):
-    results = []
-    for change in body.changes:
-        result = await update_setting(
-            conn,
-            change["name"],
-            change["value"],
-            user["username"],
-            body.notes,
-            body.apply_immediately,
-        )
-        results.append({"name": change["name"], "status": "applied" if result["applied"] else "pending", **result})
-    return {"success": True, "changes": results}
 
 
 @router.post("/rollback/{change_id}", response_model=RollbackResponse)
