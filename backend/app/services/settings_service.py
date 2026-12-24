@@ -170,8 +170,13 @@ async def update_setting(
     changed_by: str,
     notes: str | None = None,
     apply_immediately: bool = True,
+    *,
+    permissions: set[str],
 ) -> dict:
-    """Update a PostgreSQL setting and record the change."""
+    """Update a PostgreSQL setting and record the change.
+
+    `permissions` are the caller's: changing a setting needs `write:<context>`.
+    """
     setting = await get_setting(conn, name)
     if not setting:
         return {"success": False, "message": f"Setting '{name}' not found"}
@@ -180,6 +185,13 @@ async def update_setting(
         return {
             "success": False,
             "message": f"Setting '{name}' cannot be modified at runtime (context: {setting['context']})",
+        }
+
+    if f"write:{setting['context']}" not in permissions:
+        return {
+            "success": False,
+            "forbidden": True,
+            "message": f"Your role cannot change {setting['context']} settings",
         }
 
     valid, error = validate_setting_value(setting, value)
@@ -269,6 +281,8 @@ async def rollback_change(
     conn: psycopg.AsyncConnection,
     change_id: int,
     rolled_back_by: str,
+    *,
+    permissions: set[str],
 ) -> dict:
     """Rollback a specific change by restoring the old value."""
     async with conn.cursor() as cur:
@@ -285,7 +299,12 @@ async def rollback_change(
         return {"success": False, "message": "No previous value to rollback to"}
 
     result = await update_setting(
-        conn, name, old_value, rolled_back_by, notes=f"Rollback of change #{change_id}"
+        conn,
+        name,
+        old_value,
+        rolled_back_by,
+        notes=f"Rollback of change #{change_id}",
+        permissions=permissions,
     )
 
     if result["success"]:
